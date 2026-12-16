@@ -76,10 +76,6 @@ var tiebreak_you: int = 0
 var tiebreak_bot: int = 0
 var match_over: bool = false
 
-## Combo system - tracks consecutive successful hits by each player
-var combo_you: int = 0
-var combo_bot: int = 0
-
 ## LAN-only (see NetworkSession.quick_mode) - "Quick Online Mode": the whole
 ## match is a single race to 7 points, win by 2, no games/sets at all - the
 ## exact same win condition a *regular* match's 6-6 tiebreak already uses
@@ -206,7 +202,6 @@ func _ready() -> void:
 		ball.bounced.connect(bot._on_ball_bounced)
 		_speak("match_start")
 	ball.point_resolved.connect(_on_point_resolved)
-	ball.returned.connect(_on_ball_returned)
 	ball.bounced.connect(_on_ball_bounced_for_replay)
 	if quick_mode or wall_mode or sudden_death_mode:
 		_start_point_race()
@@ -298,8 +293,6 @@ func _start_set() -> void:
 func _start_game() -> void:
 	points_you = 0
 	points_bot = 0
-	combo_you = 0
-	combo_bot = 0
 	in_tiebreak = false
 	if server_is_you:
 		_speak("your_serve")
@@ -328,17 +321,6 @@ func _on_point_resolved(winner: String, reason: String, won_via_smash: bool) -> 
 		await replay_player.play_replay(replay_recorder.get_replay_data(), 0.0)
 		await get_tree().create_timer(0.5).timeout
 	_award_point(winner, won_via_smash)
-
-func _on_ball_returned(by: String) -> void:
-	if by == "you":
-		combo_you += 1
-		combo_bot = 0
-	else:
-		combo_bot += 1
-		combo_you = 0
-	# Play combo milestone audio feedback on every 5th hit
-	if (combo_you > 0 and combo_you % 5 == 0) or (combo_bot > 0 and combo_bot % 5 == 0):
-		Sfx3D.play_ui("cheer")
 
 func _on_ball_bounced_for_replay(side_is_player: bool, col: int, row_local: int, bounce_number: int) -> void:
 	if replay_recorder.is_recording:
