@@ -64,6 +64,9 @@ var quick_mode: bool = false
 ## button is ever picked), but nothing here enforces that - it's just never
 ## offered as a combination.
 var wall_mode: bool = false
+## Sudden Death mode - best of 3 rounds, first to miss loses that round.
+## Each round is a single point - no games/sets structure. First to 2 wins.
+var sudden_death_mode: bool = false
 var remote_ready_received: bool = false
 
 var _local_name: String = ""

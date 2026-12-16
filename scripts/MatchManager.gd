@@ -61,6 +61,8 @@ const WALL_SMASH_THRESHOLD := 5
 @onready var ball: Ball = $Ball
 @onready var player: PlayerController = $Player
 @onready var bot: BotAI = $Bot
+@onready var replay_recorder: ReplayRecorder = $ReplayRecorder
+@onready var replay_player: ReplayPlayer = $ReplayPlayer
 
 var points_you: int = 0
 var points_bot: int = 0
@@ -73,6 +75,10 @@ var in_tiebreak: bool = false
 var tiebreak_you: int = 0
 var tiebreak_bot: int = 0
 var match_over: bool = false
+
+## Combo system - tracks consecutive successful hits by each player
+var combo_you: int = 0
+var combo_bot: int = 0
 
 ## LAN-only (see NetworkSession.quick_mode) - "Quick Online Mode": the whole
 ## match is a single race to 7 points, win by 2, no games/sets at all - the
@@ -91,18 +97,35 @@ var quick_mode: bool = false
 ## Ball.gd reads NetworkSession.wall_mode directly for the actual physics.
 var wall_mode: bool = false
 
+## LAN-only (see NetworkSession.sudden_death_mode) - Sudden Death Mode: best
+## of 3 rounds, first to miss loses that round. Each round is a single point.
+## First to 2 wins takes the match. Set the same way quick_mode/wall_mode are.
+var sudden_death_mode: bool = false
+
 var _awaiting_serve_confirm: bool = false
 var _host_ready_confirmed: bool = false
 var _client_ready_confirmed: bool = false
 var _client_awaiting_ready: bool = false
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var is_network_client: bool = NetworkSession.is_networked and not NetworkSession.is_host
 	if is_network_client:
 		if _client_awaiting_ready and Input.is_action_just_pressed("smash"):
 			_client_awaiting_ready = false
 			NetworkSession.submit_ready.rpc()
 		return
+
+	# Record frame data for replay if recording is active
+	if replay_recorder.is_recording:
+		var time_elapsed = get_tree().get_frame() * delta
+		replay_recorder.record_frame(
+			ball.global_position,
+			player.current_col,
+			player.current_row_local,
+			bot.current_col,
+			bot.current_row_local,
+			time_elapsed
+		)
 
 	if not _awaiting_serve_confirm:
 		return
@@ -150,6 +173,7 @@ func _ready() -> void:
 	if NetworkSession.is_networked:
 		quick_mode = NetworkSession.quick_mode
 		wall_mode = NetworkSession.wall_mode
+		sudden_death_mode = NetworkSession.sudden_death_mode
 
 	var is_network_client: bool = NetworkSession.is_networked and not NetworkSession.is_host
 	if is_network_client:
@@ -163,7 +187,9 @@ func _ready() -> void:
 	if NetworkSession.is_networked:
 		# LAN match: no AI, no Career - the "Bot" node is driven by the
 		# remote player's real input (see BotAI.gd/NetworkSession.gd).
-		if quick_mode:
+		if sudden_death_mode:
+			Voice.say_dynamic("Sudden Death. Best of three rounds. First to miss loses.")
+		elif quick_mode:
 			_speak("quick_match_start")
 		elif wall_mode:
 			_speak("wall_match_start")
@@ -180,7 +206,9 @@ func _ready() -> void:
 		ball.bounced.connect(bot._on_ball_bounced)
 		_speak("match_start")
 	ball.point_resolved.connect(_on_point_resolved)
-	if quick_mode or wall_mode:
+	ball.returned.connect(_on_ball_returned)
+	ball.bounced.connect(_on_ball_bounced_for_replay)
+	if quick_mode or wall_mode or sudden_death_mode:
 		_start_point_race()
 	else:
 		_start_set()
@@ -232,7 +260,7 @@ func announce_score() -> void:
 		_speak_sequence(["num_%d" % tiebreak_you, "num_%d" % tiebreak_bot])
 	else:
 		_announce_current_score()
-	if quick_mode or wall_mode:
+	if quick_mode or wall_mode or sudden_death_mode:
 		return  # no games/sets in a single-race mode - the race score above is the whole story
 	_speak_tally("you_prefix", sets_you, "sets_singular", "sets_plural")
 	_speak_tally("you_prefix", games_you, "games_singular", "games_plural")
@@ -270,6 +298,8 @@ func _start_set() -> void:
 func _start_game() -> void:
 	points_you = 0
 	points_bot = 0
+	combo_you = 0
+	combo_bot = 0
 	in_tiebreak = false
 	if server_is_you:
 		_speak("your_serve")
@@ -285,13 +315,36 @@ func _serve() -> void:
 		NetworkSession.relay_paddle_position(bot.current_col, bot.current_row_local)
 	var server: PaddleCharacter = player if server_is_you else bot
 	ball.start_serve(server_is_you, server.current_col, server.current_row_local)
+	replay_recorder.start_recording()
 
 func _on_point_resolved(winner: String, reason: String, won_via_smash: bool) -> void:
 	if match_over:
 		return
+	replay_recorder.stop_recording()
 	_speak(reason)
 	await get_tree().create_timer(0.6).timeout
+	# Play replay if we have recorded data (online and normal matches)
+	if replay_recorder.has_replay_data():
+		await replay_player.play_replay(replay_recorder.get_replay_data(), 0.0)
+		await get_tree().create_timer(0.5).timeout
 	_award_point(winner, won_via_smash)
+
+func _on_ball_returned(by: String) -> void:
+	if by == "you":
+		combo_you += 1
+		combo_bot = 0
+	else:
+		combo_bot += 1
+		combo_you = 0
+	# Play combo milestone audio feedback on every 5th hit
+	if (combo_you > 0 and combo_you % 5 == 0) or (combo_bot > 0 and combo_bot % 5 == 0):
+		Sfx3D.play_ui("cheer")
+
+func _on_ball_bounced_for_replay(side_is_player: bool, col: int, row_local: int, bounce_number: int) -> void:
+	if replay_recorder.is_recording:
+		# Record bounce event for replay with 3D audio
+		var bounce_pos = ball.global_position
+		replay_recorder.record_audio_event("bounce", bounce_pos, get_tree().get_frame() * get_process_delta_time(), true)
 
 func _award_point(winner: String, won_via_smash: bool = false) -> void:
 	Sfx3D.play_ui("cheer" if winner == "you" else "boo")
@@ -311,6 +364,9 @@ func _award_point(winner: String, won_via_smash: bool = false) -> void:
 		_say_bot_prefixed("point_bot", "point_prefix")
 	if wall_mode:
 		_award_wall_point(winner, won_via_smash)
+		return
+	if sudden_death_mode:
+		_award_sudden_death_point(winner)
 		return
 	if in_tiebreak:
 		_award_tiebreak_point(winner)
@@ -443,6 +499,24 @@ func _award_wall_point(winner: String, won_via_smash: bool) -> void:
 	server_is_you = not server_is_you
 	_sync_network_score()
 	_await_ready_then_serve()
+
+## Sudden Death Mode: best of 3 rounds, first to miss loses that round.
+## First to 2 round wins takes the match.
+func _award_sudden_death_point(winner: String) -> void:
+	if winner == "you":
+		sets_you += 1
+	else:
+		sets_bot += 1
+	_speak_sequence(["num_%d" % sets_you, "num_%d" % sets_bot])
+	# Check if match is won (first to 2 rounds)
+	if sets_you >= 2 or sets_bot >= 2:
+		var match_winner: String = "you" if sets_you > sets_bot else "bot"
+		_win_match(match_winner)
+	else:
+		# Start next round
+		server_is_you = not server_is_you
+		_sync_network_score()
+		_await_ready_then_serve()
 
 func _win_set(winner: String) -> void:
 	if winner == "you":

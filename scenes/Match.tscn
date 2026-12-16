@@ -7,6 +7,8 @@
 [ext_resource type="Script" path="res://scripts/BotAI.gd" id="5_bot"]
 [ext_resource type="Script" path="res://scripts/PauseHandler.gd" id="6_pause"]
 [ext_resource type="Script" path="res://scripts/EmoteMenuHandler.gd" id="7_emote"]
+[ext_resource type="Script" path="res://scripts/ReplayRecorder.gd" id="8_replay_recorder"]
+[ext_resource type="Script" path="res://scripts/ReplayPlayer.gd" id="9_replay_player"]
 
 [sub_resource type="SphereMesh" id="SphereMesh_ball"]
 radius = 0.12
@@ -43,6 +45,12 @@ script = ExtResource("6_pause")
 
 [node name="EmoteMenuHandler" type="Node" parent="."]
 script = ExtResource("7_emote")
+
+[node name="ReplayRecorder" type="Node3D" parent="."]
+script = ExtResource("8_replay_recorder")
+
+[node name="ReplayPlayer" type="Node3D" parent="."]
+script = ExtResource("9_replay_player")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.8, -0.3, 0.5, 0, 0.86, 0.5, -0.6, -0.4, 0.69, 0, 6, 0)

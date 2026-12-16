@@ -62,6 +62,13 @@ text = "Wall Mode"
 accessibility_name = "Wall Mode"
 accessibility_description = "Standard scoring, but the court's side walls are in play - a shot that would go out bounces off the wall instead."
 
+[node name="SuddenDeathButton" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+custom_minimum_size = Vector2(320, 52)
+text = "Sudden Death"
+accessibility_name = "Sudden Death"
+accessibility_description = "Best of three rounds. First to miss loses that round. First to two rounds wins the match."
+
 [node name="StoreButton" type="Button" parent="VBoxContainer"]
 layout_mode = 2
 custom_minimum_size = Vector2(320, 52)
