@@ -61,8 +61,6 @@ const WALL_SMASH_THRESHOLD := 5
 @onready var ball: Ball = $Ball
 @onready var player: PlayerController = $Player
 @onready var bot: BotAI = $Bot
-@onready var replay_recorder: ReplayRecorder = $ReplayRecorder
-@onready var replay_player: ReplayPlayer = $ReplayPlayer
 
 var points_you: int = 0
 var points_bot: int = 0
@@ -110,18 +108,6 @@ func _process(delta: float) -> void:
 			_client_awaiting_ready = false
 			NetworkSession.submit_ready.rpc()
 		return
-
-	# Record frame data for replay if recording is active
-	if replay_recorder.is_recording:
-		var time_elapsed = get_tree().get_frame() * delta
-		replay_recorder.record_frame(
-			ball.global_position,
-			player.current_col,
-			player.current_row_local,
-			bot.current_col,
-			bot.current_row_local,
-			time_elapsed
-		)
 
 	if not _awaiting_serve_confirm:
 		return
@@ -202,7 +188,6 @@ func _ready() -> void:
 		ball.bounced.connect(bot._on_ball_bounced)
 		_speak("match_start")
 	ball.point_resolved.connect(_on_point_resolved)
-	ball.bounced.connect(_on_ball_bounced_for_replay)
 	if quick_mode or wall_mode or sudden_death_mode:
 		_start_point_race()
 	else:
@@ -308,25 +293,13 @@ func _serve() -> void:
 		NetworkSession.relay_paddle_position(bot.current_col, bot.current_row_local)
 	var server: PaddleCharacter = player if server_is_you else bot
 	ball.start_serve(server_is_you, server.current_col, server.current_row_local)
-	replay_recorder.start_recording()
 
 func _on_point_resolved(winner: String, reason: String, won_via_smash: bool) -> void:
 	if match_over:
 		return
-	replay_recorder.stop_recording()
 	_speak(reason)
 	await get_tree().create_timer(0.6).timeout
-	# Play replay if we have recorded data (online and normal matches)
-	if replay_recorder.has_replay_data():
-		await replay_player.play_replay(replay_recorder.get_replay_data(), 0.0)
-		await get_tree().create_timer(0.5).timeout
 	_award_point(winner, won_via_smash)
-
-func _on_ball_bounced_for_replay(side_is_player: bool, col: int, row_local: int, bounce_number: int) -> void:
-	if replay_recorder.is_recording:
-		# Record bounce event for replay with 3D audio
-		var bounce_pos = ball.global_position
-		replay_recorder.record_audio_event("bounce", bounce_pos, get_tree().get_frame() * get_process_delta_time(), true)
 
 func _award_point(winner: String, won_via_smash: bool = false) -> void:
 	Sfx3D.play_ui("cheer" if winner == "you" else "boo")
